@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# Managed by omarchy-mtp (phone executable)
+set -euo pipefail
+
+version=0.1.0
+fail() { printf 'phone: %s\n' "$*" >&2; exit 1; }
+usage() {
+  cat <<'HELP'
+Usage: phone [--fm COMMAND] [--device NUMBER|URI] [--uri] [ACTION]
+       phone FILE_MANAGER                 # shorthand for --fm
+
+Actions (default: open):
+  --list       List discovered MTP devices and mount state
+  --status     Same as --list, but exits 1 if no devices are found
+  --mount      Mount selected device without opening a file manager
+  --unmount    Unmount selected device (finish transfers first)
+  --path       Mount and print the selected device's local GVFS path
+  --help       Show help
+  --version    Show version
+
+Options:
+  --fm COMMAND     File manager executable (default: folio or PHONE_FM)
+  --device VALUE   Select 1-based list index or exact MTP URI
+  --uri            Pass MTP URI instead of a local path when opening
+
+With multiple devices, selection is required. Run as your desktop user.
+HELP
+}
+
+action=open fm=${PHONE_FM:-folio} selector='' uri_mode=0 fm_set=0
+set_action() {
+  [[ $action == open ]] || fail 'Specify only one action.'
+  action=$1
+}
+while (($#)); do
+  case $1 in
+    --help|-h) usage; exit 0 ;;
+    --version) printf 'omarchy-mtp %s\n' "$version"; exit 0 ;;
+    --list|--status|--mount|--unmount|--path) set_action "${1#--}" ;;
+    --fm) (($# >= 2)) && [[ -n $2 && $2 != -* ]] || fail '--fm requires an executable.'; fm=$2; fm_set=1; shift ;;
+    --device) (($# >= 2)) && [[ -n $2 && $2 != -* ]] || fail '--device requires an index or URI.'; selector=$2; shift ;;
+    --uri) uri_mode=1 ;;
+    -*) fail "Unknown option: $1 (see --help)" ;;
+    *) ((fm_set == 0)) || fail "Unexpected argument: $1"; fm=$1; fm_set=1 ;;
+  esac
+  shift
+done
+if [[ $action != open ]] && ((fm_set || uri_mode)); then fail '--fm and --uri apply only when opening.'; fi
+if [[ $action == list || $action == status ]] && [[ -n $selector ]]; then fail '--device applies only to single-device actions.'; fi
+command -v gio >/dev/null || fail 'GIO not found; install gvfs-mtp (see README).'
+
+# GIO is the authority for device and mount discovery. Use C locale for
+# stable field names; preserve entire URIs, including embedded equals signs.
+declare -a devices=()
+declare -A mounted=() seen=()
+normalize() { printf '%s/' "${1%/}"; }
+refresh() {
+  local output line uri kind
+  output=$(LC_ALL=C gio mount -li) || fail 'Cannot enumerate GIO devices; check your desktop D-Bus session.'
+  devices=(); mounted=(); seen=()
+  while IFS= read -r line; do
+    if [[ $line =~ ^[[:space:]]*activation_root=(mtp://[^[:space:]]+)[[:space:]]*$ ]]; then
+      uri=${BASH_REMATCH[1]}; kind=volume
+    elif [[ $line =~ ^[[:space:]]*default_location=(mtp://[^[:space:]]+)[[:space:]]*$ ]]; then
+      uri=${BASH_REMATCH[1]}; kind=mount
+    else
+      continue
+    fi
+    # Only root locations are meaningful for device-level operations.
+    uri=$(normalize "$uri")
+    [[ ${uri#mtp://} =~ ^[^/]+/$ ]] || continue
+    if [[ ! ${seen[$uri]+yes} ]]; then devices+=("$uri"); seen[$uri]=1; fi
+    if [[ $kind == mount ]]; then mounted[$uri]=1; fi
+  done <<< "$output"
+}
+list_devices() {
+  local i uri state
+  for i in "${!devices[@]}"; do
+    uri=${devices[i]}; state=available
+    [[ ! ${mounted[$uri]+yes} ]] || state=mounted
+    printf '%d\t%s\t%s\n' "$((i+1))" "$state" "$uri"
+  done
+}
+refresh
+if ((${#devices[@]} == 0)); then
+  printf 'No MTP device found. Unlock the phone, use a data cable and select File Transfer (MTP).\n' >&2
+  [[ $action == list ]] && exit 0
+  exit 1
+fi
+if [[ $action == list || $action == status ]]; then list_devices; exit 0; fi
+
+choose_device() {
+  local i
+  if [[ -z $selector ]]; then
+    if ((${#devices[@]} != 1)); then list_devices >&2; fail 'Multiple devices; use --device NUMBER or URI.'; fi
+    selected=${devices[0]}
+  else
+    for i in "${!devices[@]}"; do
+      if [[ $selector == "$((i+1))" || $selector == "${devices[i]}" || $selector/ == "${devices[i]}" ]]; then
+        selected=${devices[i]}; return
+      fi
+    done
+    fail 'Selected device was not found; run phone --list again.'
+  fi
+}
+choose_device
+
+if [[ $action == unmount ]]; then
+  if [[ ! ${mounted[$selected]+yes} ]]; then printf 'Already unmounted: %s\n' "$selected"; exit 0; fi
+  gio mount -u "$selected" || fail 'Unmount failed. Close open files and finish transfers before retrying.'
+  printf 'Unmounted: %s\n' "$selected"
+  exit 0
+fi
+
+# Check the opener before mounting, so a typo has no mount side effect.
+if [[ $action == open ]]; then
+  fm_path=$(type -P -- "$fm") || fail "File manager executable not found: $fm"
+  command -v setsid >/dev/null || fail 'setsid not found (install util-linux).'
+fi
+if [[ ! ${mounted[$selected]+yes} ]]; then
+  if ! gio mount "$selected" >&2; then
+    # Another desktop component may have mounted it in the meantime.
+    refresh
+    [[ ${mounted[$selected]+yes} ]] || fail 'Mount failed. Unlock the phone and approve its USB permission prompt.'
+  fi
+fi
+if [[ $action == mount ]]; then printf 'Mounted: %s\n' "$selected"; exit 0; fi
+
+local_path() {
+  local info path attempt
+  # Query GIO for this exact mount, never infer a path from a wildcard.
+  for ((attempt=0; attempt<10; attempt++)); do
+    if info=$(LC_ALL=C gio info -a standard::type "$selected" 2>/dev/null); then
+      path=$(sed -n 's/^local path: //p' <<< "$info")
+      if [[ $path == /* && $path != *$'\n'* && -d $path ]]; then printf '%s\n' "$path"; return 0; fi
+    fi
+    sleep 0.2
+  done
+  return 1
+}
+if [[ $action == open && $uri_mode == 1 ]]; then
+  target=$selected
+else
+  target=$(local_path) || fail 'Mounted, but no local GVFS path is available. Check gvfsd-fuse or use phone --uri --fm thunar.'
+fi
+if [[ $action == path ]]; then printf '%s\n' "$target"; exit 0; fi
+
+# A new session detaches the GUI from the invoking terminal. Keep diagnostics
+# in a private per-user state directory instead of discarding all errors.
+state_dir=${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-mtp
+(umask 077; mkdir -p -- "$state_dir") || fail 'Cannot create log directory.'
+log=$(mktemp "$state_dir/launch.XXXXXXXX") || fail 'Cannot create launch log.'
+setsid -f -- "$fm_path" "$target" </dev/null >"$log" 2>&1 || fail "Could not start launcher; see $log"
+printf 'Launch requested: %s\nLog: %s\n' "$fm" "$log"

@@ -1,0 +1,20 @@
+name: CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check Bash syntax
+        run: |
+          for f in bin/phone install.sh uninstall.sh omarchy-mtp.sh; do
+            bash -n "$f" || exit 1
+          done
+      - name: ShellCheck
+        run: shellcheck --severity=warning bin/phone install.sh uninstall.sh omarchy-mtp.sh
+      - name: Behavioral tests
+        run: python3 tests/test_phone.py
