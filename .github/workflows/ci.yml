@@ -15,6 +15,6 @@ jobs:
             bash -n "$f" || exit 1
           done
       - name: ShellCheck
-        run: shellcheck --severity=warning bin/phone install.sh uninstall.sh
+        run: shellcheck bin/phone install.sh uninstall.sh
       - name: Behavioral tests
         run: python3 tests/test_phone.py

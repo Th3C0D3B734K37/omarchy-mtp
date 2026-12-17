@@ -25,7 +25,9 @@ if [[ $mode != skip ]]; then
     if [[ $mode == deps ]]; then
       # No database refresh, unattended upgrades or --noconfirm.
       sudo pacman -S --needed gvfs-mtp libmtp glib2 gvfs util-linux
-      command -v gio >/dev/null && command -v setsid >/dev/null || fail 'Required commands still unavailable.'
+      if ! command -v gio >/dev/null || ! command -v setsid >/dev/null; then
+        fail 'Required commands still unavailable.'
+      fi
     else
       fail 'Missing dependencies. Review and run ./install.sh --deps (uses sudo pacman), or install them yourself.'
     fi
