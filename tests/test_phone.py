@@ -95,7 +95,7 @@ class PhoneTests(unittest.TestCase):
     def test_install_reinstall_uninstall(self):
         rc=self.home/'.bashrc'; rc.write_text('alias phone=unrelated\n'); dest=self.home/'.local/bin/phone'
         self.ok(self.run_cmd('install.sh','--skip-deps')); self.assertEqual(dest.read_bytes(),(ROOT/'bin/phone').read_bytes()); self.assertTrue(os.access(dest,os.X_OK))
-        self.ok(self.run_cmd('omarchy-mtp.sh','--install','--skip-deps')); self.ok(self.run_cmd('omarchy-mtp.sh','--uninstall')); self.ok(self.run_cmd('uninstall.sh')); self.assertFalse(dest.exists()); self.assertEqual(rc.read_text(),'alias phone=unrelated\n')
+        self.ok(self.run_cmd('install.sh','--skip-deps')); self.ok(self.run_cmd('uninstall.sh')); self.ok(self.run_cmd('uninstall.sh')); self.assertFalse(dest.exists()); self.assertEqual(rc.read_text(),'alias phone=unrelated\n')
     @unittest.skipIf(os.geteuid()==0, 'installer must run unprivileged')
     def test_unrelated_file_preserved(self):
         dest=self.home/'.local/bin/phone'; dest.parent.mkdir(parents=True); dest.write_text('unrelated')

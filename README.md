@@ -29,7 +29,7 @@ This explicitly allows `sudo pacman -S --needed` to install the required package
 
 The command is installed into `~/.local/bin/phone`. If this directory is not in your `PATH`, use `~/.local/bin/phone` directly or add it using your shell's normal configuration. The installer never edits `.bashrc`, `.zshrc`, or Fish config. Bash is required to execute the script, but the calling shell can be Bash, Zsh or Fish.
 
-The wrapper `./omarchy-mtp.sh --install` is equivalent to `./install.sh`. Reinstalling updates a previously marked omarchy-mtp executable; an unrelated file or symlink is refused.
+Reinstalling updates a previously marked omarchy-mtp executable; an unrelated file or symlink is refused.
 
 ### Migrating from the original shell-function prototype
 
@@ -65,7 +65,6 @@ Finish active transfers and unmount your device if needed, then run:
 
 ```bash
 ./uninstall.sh
-# or: ./omarchy-mtp.sh --uninstall
 ```
 
 Only the marked `~/.local/bin/phone` executable is removed. Dependencies, logs, existing shell definitions and mounts are left untouched.
@@ -97,12 +96,12 @@ Do not run the CLI with `sudo`; GVFS mounts belong to the graphical user session
 ## Development and validation
 
 ```bash
-for f in bin/phone install.sh uninstall.sh omarchy-mtp.sh; do bash -n "$f" || break; done
+for f in bin/phone install.sh uninstall.sh; do bash -n "$f" || break; done
 python3 tests/test_phone.py
-shellcheck bin/phone install.sh uninstall.sh omarchy-mtp.sh
+shellcheck bin/phone install.sh uninstall.sh
 ```
 
-Python is required for tests only. The test suite mocks GIO and the detached GUI launcher, and uses temporary home directories. Run as a non-root user to include installation tests. See [TESTING.md](TESTING.md) for the physical-device release checklist.
+Python is required for tests only. The test suite mocks GIO and the detached GUI launcher, and uses temporary home directories. Run as a non-root user to include installation tests. Before release, test mounting, opening, copying a disposable file in both directions, and unmounting on a real Android device in an Omarchy desktop session.
 
 ## References
 
